@@ -75,6 +75,59 @@ find_existing_handbook() {
   return 1
 }
 
+# Activate Homebrew from its standard install prefix when it is not yet on PATH.
+activate_brew_from() {
+  if have brew; then return 0; fi
+  for _brew_bin in "$@"; do
+    if [ -x "$_brew_bin" ]; then
+      # Force bash output: on macOS $SHELL is /bin/zsh, which makes bare
+      # `brew shellenv` emit zsh-only fpath array syntax.
+      eval "$(SHELL=/bin/bash "$_brew_bin" shellenv)"
+      hash -r 2>/dev/null || true
+      have brew && return 0
+    fi
+  done
+  return 1
+}
+
+activate_brew() {
+  case "$(uname -m 2>/dev/null || true)" in
+    arm64) activate_brew_from /opt/homebrew/bin/brew /usr/local/bin/brew ;;
+    *)     activate_brew_from /usr/local/bin/brew /opt/homebrew/bin/brew ;;
+  esac
+}
+
+install_homebrew() {
+  say "  install  Homebrew"
+  say "           this will ask for your Mac login password and to press Return,"
+  say "           and may take several minutes if Apple's Command Line Tools are not installed yet"
+  # Download first, then run, so the script that executes is a file rather than
+  # a stream piped straight into a shell.
+  _hb_inst=$(mktemp "${TMPDIR:-/tmp}/homebrew-install.XXXXXX") \
+    || die "Could not create a temporary file for the Homebrew installer."
+  if ! curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$_hb_inst"; then
+    rm -f "$_hb_inst"
+    die "Could not download the Homebrew installer.
+  Check your connection, or install Homebrew manually and re-run:
+    /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+  fi
+  _hb_rc=0
+  if [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
+    /bin/bash "$_hb_inst" </dev/tty || _hb_rc=$?
+  else
+    /bin/bash "$_hb_inst" || _hb_rc=$?
+  fi
+  rm -f "$_hb_inst"
+  if [ "$_hb_rc" -ne 0 ]; then
+    die "Homebrew installation did not complete (exit $_hb_rc).
+  Homebrew requires a Mac administrator password; if this is a managed laptop,
+  ask IT to install Homebrew (https://brew.sh), then re-run this command."
+  fi
+  activate_brew || die "Homebrew installed, but 'brew' could not be found on this Mac.
+  Open a new terminal and re-run this command, or see https://brew.sh."
+  say "  ok       Homebrew"
+}
+
 case "$(uname -s)" in
   Darwin) PLATFORM=mac ;;
   Linux)  PLATFORM=linux ;;
@@ -89,11 +142,10 @@ say "${DIM}You will need a GitHub account that has been added to the ospina-comp
 step "Checking tools"
 
 if [ "$PLATFORM" = mac ]; then
-  if ! have brew; then
-    say "Homebrew is required and not installed."
-    say "Install it, then re-run this command:"
-    say "  /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
-    die "Homebrew missing"
+  if activate_brew; then
+    say "  ok       Homebrew"
+  else
+    install_homebrew
   fi
   # git and gh are required. vale only powers the advisory prose linter, so a
   # failure there must not end onboarding: set -e would otherwise abort the whole

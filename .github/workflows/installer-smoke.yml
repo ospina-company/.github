@@ -402,3 +402,6 @@ jobs:
 
       - name: A re-run updates an existing setup end to end
         run: bash .github/tests/install-sh-handoff.sh
+
+      - name: Homebrew activation and auto-install helpers behave cleanly
+        run: bash .github/tests/install-sh-homebrew.sh
